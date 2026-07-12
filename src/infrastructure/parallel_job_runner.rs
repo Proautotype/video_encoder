@@ -19,20 +19,15 @@ pub struct ParallelJobRunner;
 impl ParallelJobRunner {
     pub fn run(jobs: Vec<Arc<Mutex<EncodingJob>>>, worker_count: usize, sender: Sender<WorkerMessage>) {
         let queue = Arc::new(Mutex::new(jobs));
-        let mut handles = vec![];
 
         for i in 0..worker_count {
             let cloned_sender = sender.clone();
             let queue_clone = Arc::clone(&queue);
-            let handle = thread::spawn(move || {
+            thread::spawn(move || {
                 Self::worker(i, queue_clone, cloned_sender);
             });
-            handles.push(handle);
         }
 
-        for handle in handles {
-            handle.join().unwrap();
-        }
     }
 
     pub fn worker(id: usize, queue: JobQueue, sender: Sender<WorkerMessage>) {
@@ -46,7 +41,7 @@ impl ParallelJobRunner {
                 Some(job) => {
                     let _job = job.lock().unwrap();
                     job_id = _job.id.clone();
-                    EncodingRequest {
+                    let encode = EncodingRequest {
                         id: job_id.clone(),
                         input: _job.input.clone(),
                         output: _job.output.clone(),
@@ -54,8 +49,10 @@ impl ParallelJobRunner {
                         height: _job.height,
                         video_bitrate: _job.video_bitrate,
                         audio_bitrate: _job.audio_bitrate,
-                    }
+                    };
+                    sender.send(WorkerMessage::JobCompleted { job_id: job_id.clone() }).unwrap();
 
+                    encode
                 }
                 None => {
                     println!("[Worker {}] No more jobs. Exiting.", id);

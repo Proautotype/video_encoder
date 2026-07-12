@@ -16,7 +16,7 @@ pub struct EncodingJob {
     pub status: JobStatus
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum JobStatus {
     Pending,
     Running,

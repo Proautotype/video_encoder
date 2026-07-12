@@ -30,9 +30,10 @@ impl FfmpegService {
             &job.output,
         ];
 
-        println!("EncodingJob {:?} ", job);
+        println!("Encoding args {:?} ", args);
 
         CommandExecutor::runw("ffmpeg", &args)
+        // Ok(_)
     }
 
     pub fn check_version() {

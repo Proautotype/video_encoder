@@ -1,10 +1,21 @@
 use std::sync::mpsc::{self, Receiver};
 
 use crate::{
-    events::worker_message::WorkerMessage, infrastructure::{parallel_job_runner::ParallelJobRunner, probe_service::FfProbeService}, mapper::video_info_mapper::VideoInfoMapper, models::{
-        encoding_plan::EncodingPlan,
+    events::worker_message::WorkerMessage,
+    infrastructure::{parallel_job_runner::ParallelJobRunner, probe_service::FfProbeService},
+    mapper::video_info_mapper::VideoInfoMapper,
+    models::{
+        encoding_plan::{
+            EncodingPlan,
+            JobStatus::{Completed, Failed, Pending, Running},
+        },
         video_info::{ProbeResponse, VideoInfo},
-    }, services::{encoding_planner::EncodingPlanner, job_builder::JobBuilder, job_registry::SharedJob},
+    },
+    services::{
+        encoding_planner::EncodingPlanner,
+        job_builder::JobBuilder,
+        job_registry::{JobRegistry, SharedJob},
+    },
 };
 
 pub enum SessionState {
@@ -21,16 +32,16 @@ pub enum SessionState {
 pub struct EncodingSession {
     worker_count: usize,
     session_state: SessionState,
-    input: String,               // represents input file
-    probe: Option<ProbeResponse>,        // represents the media file info after probe (video, audio)
-    video_info: Option<VideoInfo>,       // represents extracted video info
+    input: String,                       // represents input file
+    probe: Option<ProbeResponse>, // represents the media file info after probe (video, audio)
+    video_info: Option<VideoInfo>, // represents extracted video info
     encoding_plan: Option<EncodingPlan>, // represents the encoding plan containing several renditions
-    encoding_jobs: Vec<SharedJob>,
+    job_registry: JobRegistry,
     receiver: Option<Receiver<WorkerMessage>>,
 }
 
 impl EncodingSession {
-    pub fn new(input: &str)-> EncodingSession {
+    pub fn new(input: &str) -> EncodingSession {
         // create the channel
 
         EncodingSession {
@@ -40,40 +51,80 @@ impl EncodingSession {
             probe: None,
             video_info: None,
             encoding_plan: None,
-            encoding_jobs: vec![],
+            job_registry: JobRegistry::new(Vec::new()),
             receiver: None,
         }
-        
     }
+
     pub fn start(&mut self) {
         let (tx, rx) = mpsc::channel::<WorkerMessage>();
         self.receiver = Some(rx);
+
         self.session_state = SessionState::Probing;
         self.probe = Some(FfProbeService::read_video_info(&self.input.clone()));
+        println!("Probe Info ->  {:#?}", self.probe);
         self.session_state = SessionState::ExtractingVideoInfo;
-        self.video_info = Some(VideoInfoMapper::from(&self.probe.as_ref().expect("Video mapping failed")));
+        self.video_info = Some(VideoInfoMapper::from(
+            &self.probe.as_ref().expect("Video mapping failed"),
+        ));
+
+        println!("video_info ->  {:#?}", self.video_info);
+
         self.session_state = SessionState::Planning;
-        self.encoding_plan = Some(EncodingPlanner::create(&self.video_info.as_ref().expect("Planning encoding failed")));
+        self.encoding_plan = Some(EncodingPlanner::create(
+            &self.video_info.as_ref().expect("Planning encoding failed"),
+        ));
+
         self.session_state = SessionState::BuildingJobs;
-        let jobs = JobBuilder::build(self.input.clone(), &self.encoding_plan.as_ref().expect("building jobs failed"));
+        let encoding_jobs = JobBuilder::build(
+            self.input.clone(),
+            &self.encoding_plan.as_ref().expect("building jobs failed"),
+        );
+        self.job_registry = JobRegistry::new(encoding_jobs);
         self.session_state = SessionState::Encoding;
-        ParallelJobRunner::run(jobs, self.worker_count, tx);
+
+        // FIX #2: Pass tx.clone() and drop tx so channel can close properly
+        ParallelJobRunner::run(self.job_registry.all(), self.worker_count, tx.clone());
+        drop(tx);
+
+        // Take the receiver out so we don't have to unwrap it on every loop iteration
+        let rx = self.receiver.take().expect("Receiver missing");
+
+        // listen
+        loop {
+            println!("Listening...");
+            match rx.recv() {
+                Ok(message) => {
+                    println!("Received: {:?}", message);
+
+                    match message {
+                        WorkerMessage::JobStarted { job_id } => {
+                            // FIX #1: Used .for_each instead of lazy .map
+                            self.job_registry.mark_running(&job_id);
+                        }
+                        WorkerMessage::JobCompleted { job_id } => {
+                             self.job_registry.mark_completed(&job_id);
+                        }
+                        WorkerMessage::JobFailed { job_id, reason } => {
+                             self.job_registry.mark_failed(&job_id,&reason);
+                        }
+                    }
+
+                    if self.job_registry.is_all_completed() {
+                        self.session_state = SessionState::Packaging;
+                        println!("All jobs completed");
+                        break;
+                    }
+                }
+                Err(_) => {
+                    println!("All worker threads have disconnected.");
+                    break;
+                }
+            }
+        }
     }
-}
 
-// define the tools for DI
-pub trait VideoProbe {
-    fn probe(&self, input: &str) -> ProbeResponse;
-}
-
-pub trait PlanBuilder {
-    fn build(&self, video: &VideoInfo) -> EncodingPlan;
-}
-
-pub trait JobFactory {
-    fn build(&self, plan: &EncodingPlan) -> Vec<SharedJob>;
-}
-
-pub trait JobRunner {
-    fn run(&self, jobs: Vec<SharedJob>);
+    pub fn get_completion_percentage(&self) -> f32 {
+        self.job_registry.get_completion_percentage()
+    }
 }

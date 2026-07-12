@@ -41,9 +41,32 @@ impl JobRegistry {
         Self::internal_job_marker(self, id, JobStatus::Failed(reason.into()));
     }
 
+    pub fn is_all_completed(&self) -> bool{
+       return self.all().iter().all(|job| job.lock().unwrap().status == JobStatus::Completed);
+    }
+
     fn internal_job_marker(&self, id: &str, status: JobStatus) {
         if let Some(job) = self.jobs.get(id) {
             job.lock().unwrap().status = status;
         }
+    }
+
+    pub fn get_completion_percentage(&self) -> f32 {
+        let total_jobs = self.jobs.len();
+        if total_jobs == 0 {
+            return 100.0;
+        }
+
+        let completed_jobs = self.jobs
+            .values()
+            .filter(|job| {
+                let locked = job.lock().unwrap();
+                // Match your completed criteria. Note: if you want "Failed" jobs to 
+                // count as 'processed/done' for the total bar, you can add them here too.
+                locked.status == JobStatus::Completed
+            })
+            .count();
+
+        (completed_jobs as f32 / total_jobs as f32) * 100.0
     }
 }
