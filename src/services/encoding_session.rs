@@ -76,44 +76,43 @@ impl EncodingSession {
         self.job_registry = JobRegistry::new(encoding_jobs);
         self.session_state = SessionState::Encoding;
 
-        // FIX #2: Pass tx.clone() and drop tx so channel can close properly
-        ParallelJobRunner::run(self.job_registry.all(), self.worker_count, tx.clone());
-        drop(tx);
-
-        // Take the receiver out so we don't have to unwrap it on every loop iteration
+        // `run` clones `tx` for each worker and drops its own copy, so the channel
+        // stays open only while workers are alive. Move `tx` in (don't keep a copy)
+        // and take the receiver out of `self`.
+        let handles = ParallelJobRunner::run(self.job_registry.all(), self.worker_count, tx);
         let rx = self.receiver.take().expect("Receiver missing");
 
-        // listen
-        loop {
-            println!("Listening...");
-            match rx.recv() {
-                Ok(message) => {
-                    println!("Received: {:?}", message);
+        // Drain messages until every worker has finished and dropped its sender.
+        // Terminating on channel disconnect (rather than an "all completed" check
+        // mid-stream) guarantees the loop always closes exactly once, and never
+        // before the encodes are actually done.
+        for message in rx.iter() {
+            println!("Received: {:?}", message);
 
-                    match message {
-                        WorkerMessage::JobStarted { job_id } => {
-                            // FIX #1: Used .for_each instead of lazy .map
-                            self.job_registry.mark_running(&job_id);
-                        }
-                        WorkerMessage::JobCompleted { job_id } => {
-                            self.job_registry.mark_completed(&job_id);
-                        }
-                        WorkerMessage::JobFailed { job_id, reason } => {
-                            self.job_registry.mark_failed(&job_id, &reason);
-                        }
-                    }
-
-                    if self.job_registry.is_all_completed() {
-                        self.session_state = SessionState::Packaging;
-                        println!("All jobs completed");
-                        break;
-                    }
+            match message {
+                WorkerMessage::JobStarted { job_id } => {
+                    self.job_registry.mark_running(&job_id);
                 }
-                Err(_) => {
-                    println!("All worker threads have disconnected.");
-                    break;
+                WorkerMessage::JobCompleted { job_id } => {
+                    self.job_registry.mark_completed(&job_id);
+                }
+                WorkerMessage::JobFailed { job_id, reason } => {
+                    self.job_registry.mark_failed(&job_id, &reason);
                 }
             }
+        }
+
+        // Ensure the worker threads have fully exited before we inspect results.
+        for handle in handles {
+            let _ = handle.join();
+        }
+
+        if self.job_registry.is_all_completed() {
+            self.session_state = SessionState::Packaging;
+            println!("All jobs completed");
+        } else {
+            self.session_state = SessionState::Failed;
+            println!("Some jobs did not complete successfully");
         }
     }
 
