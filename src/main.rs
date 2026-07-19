@@ -8,6 +8,4 @@ mod services;
 
 fn main() {
     EncodingSession::new("Hokum.mp4").start();
-    // let probe_info = FfProbeService::read_video_info("Hokum.mp4");
-    // println!("Probe Info ->  {:#?}", probe_info);
 }

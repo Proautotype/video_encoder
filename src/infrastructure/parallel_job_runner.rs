@@ -1,9 +1,7 @@
 use std::{
-    sync::{
-        Arc, Mutex,
-        mpsc::{ Sender},
-    },
-    thread,
+    fmt::format, sync::{
+        Arc, Mutex, mpsc::Sender,
+    }, thread,
 };
 
 use crate::{
@@ -39,18 +37,18 @@ impl ParallelJobRunner {
             let mut job_id = String::new(); ;
             let encoding_request = match job {
                 Some(job) => {
-                    let _job = job.lock().unwrap();
-                    job_id = _job.id.clone();
+                    let locked_job = job.lock().unwrap();
+                    job_id = locked_job.id.clone();
                     let encode = EncodingRequest {
-                        id: job_id.clone(),
-                        input: _job.input.clone(),
-                        output: _job.output.clone(),
-                        width: _job.width,
-                        height: _job.height,
-                        video_bitrate: _job.video_bitrate,
-                        audio_bitrate: _job.audio_bitrate,
+                        id: locked_job.id.clone(),
+                        input: locked_job.input.clone(),
+                        output: locked_job.output.clone(),
+                        width: locked_job.width,
+                        height: locked_job.height,
+                        video_bitrate: locked_job.video_bitrate,
+                        audio_bitrate: locked_job.audio_bitrate,
                     };
-                    sender.send(WorkerMessage::JobCompleted { job_id: job_id.clone() }).unwrap();
+                    sender.send(WorkerMessage::JobCompleted { job_id: encode.id.clone() }).unwrap();
 
                     encode
                 }

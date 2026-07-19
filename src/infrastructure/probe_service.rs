@@ -20,6 +20,7 @@ impl FfProbeService {
         );
 
         let probe = serde_json::from_str(&rs).unwrap();
+        // println!("Probe Info ->  {:#?}", probe);
         probe
     }
 }

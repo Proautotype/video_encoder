@@ -23,8 +23,8 @@ impl EncodingPlanner {
             }
         });
 
-        return EncodingPlan {
+        EncodingPlan {
             renditions: renditions,
-        };
+        }
     }
 }

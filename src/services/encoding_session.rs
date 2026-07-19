@@ -1,21 +1,10 @@
 use std::sync::mpsc::{self, Receiver};
 
 use crate::{
-    events::worker_message::WorkerMessage,
-    infrastructure::{parallel_job_runner::ParallelJobRunner, probe_service::FfProbeService},
-    mapper::video_info_mapper::VideoInfoMapper,
-    models::{
-        encoding_plan::{
-            EncodingPlan,
-            JobStatus::{Completed, Failed, Pending, Running},
-        },
+    events::worker_message::WorkerMessage, infrastructure::{parallel_job_runner::ParallelJobRunner, probe_service::FfProbeService}, mapper::video_info_mapper::VideoInfoMapper, models::{
+        encoding_plan::EncodingPlan,
         video_info::{ProbeResponse, VideoInfo},
-    },
-    services::{
-        encoding_planner::EncodingPlanner,
-        job_builder::JobBuilder,
-        job_registry::{JobRegistry, SharedJob},
-    },
+    }, services::{encoding_planner::EncodingPlanner, job_builder::JobBuilder, job_registry::JobRegistry},
 };
 
 pub enum SessionState {
@@ -43,7 +32,6 @@ pub struct EncodingSession {
 impl EncodingSession {
     pub fn new(input: &str) -> EncodingSession {
         // create the channel
-
         EncodingSession {
             worker_count: 3,
             session_state: SessionState::Created,
@@ -62,6 +50,7 @@ impl EncodingSession {
 
         self.session_state = SessionState::Probing;
         self.probe = Some(FfProbeService::read_video_info(&self.input.clone()));
+
         println!("Probe Info ->  {:#?}", self.probe);
         self.session_state = SessionState::ExtractingVideoInfo;
         self.video_info = Some(VideoInfoMapper::from(
@@ -74,6 +63,10 @@ impl EncodingSession {
         self.encoding_plan = Some(EncodingPlanner::create(
             &self.video_info.as_ref().expect("Planning encoding failed"),
         ));
+
+        println!(
+            "encoding_plan -> "
+        );
 
         self.session_state = SessionState::BuildingJobs;
         let encoding_jobs = JobBuilder::build(
@@ -103,10 +96,10 @@ impl EncodingSession {
                             self.job_registry.mark_running(&job_id);
                         }
                         WorkerMessage::JobCompleted { job_id } => {
-                             self.job_registry.mark_completed(&job_id);
+                            self.job_registry.mark_completed(&job_id);
                         }
                         WorkerMessage::JobFailed { job_id, reason } => {
-                             self.job_registry.mark_failed(&job_id,&reason);
+                            self.job_registry.mark_failed(&job_id, &reason);
                         }
                     }
 

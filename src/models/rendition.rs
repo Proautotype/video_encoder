@@ -18,7 +18,7 @@ impl Rendition {
         EncodingJob {
             id: Uuid::new_v4().to_string(),
             input: name.into(),
-            output: format!("{}_{}.mp4", name, self.name.clone()),
+            output: format!("/tmp/{}_{}.mp4", name, self.name.clone()),
             width: self.width,
             height: self.height,
             video_bitrate: self.video_bitrate,
