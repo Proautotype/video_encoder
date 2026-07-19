@@ -1,4 +1,4 @@
-use crate::{infrastructure::probe_service::FfProbeService, services::encoding_session::EncodingSession};
+use crate::services::encoding_session::EncodingSession;
 
 mod events;
 mod infrastructure;
